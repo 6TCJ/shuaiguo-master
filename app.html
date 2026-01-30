@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>甩锅大师 Pro - 你的终极决策工具</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <style>
+        /* Shared Styles */
+        body { font-family: 'Inter', sans-serif; }
+        .tab-button.active { @apply bg-indigo-600 text-white; }
+
+        /* Scratch Card Specific Styles */
+        .scratch-container { position: relative; width: 300px; height: 150px; margin: 0 auto; user-select: none; }
+        #scratch-canvas { position: absolute; top: 0; left: 0; cursor: crosshair; z-index: 2; touch-action: none; border-radius: 8px; }
+        .scratch-result-text { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: #f3f4f6; border: 2px dashed #d1d5db; font-size: 1.5rem; font-weight: bold; color: #1f2937; z-index: 1; border-radius: 8px; }
+
+        /* Spinner Specific Styles */
+        #spinner-canvas { border-radius: 50%; border: 2px solid #ccc; }
+        .spin-button { transition: transform 0.1s ease-out; }
+        .spin-button:active { transform: scale(0.95); }
+
+        /* Card Flip Specific Styles */
+        .card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 1rem; }
+        .flip-card { perspective: 1000px; height: 120px; }
+        .flip-card-inner {
+            position: relative; width: 100%; height: 100%;
+            text-align: center; transition: transform 0.6s;
+            transform-style: preserve-3d; box-shadow: 0 4px 8px rgba(0,0,0,0.1); border-radius: 8px;
+        }
+        .flip-card.flipped .flip-card-inner { transform: rotateY(180deg); }
+        .card-face {
+            position: absolute; width: 100%; height: 100%;
+            -webkit-backface-visibility: hidden; backface-visibility: hidden;
+            display: flex; align-items: center; justify-content: center;
+            font-weight: bold; font-size: 1.2rem; border-radius: 8px;
+        }
+        .card-face-front { background-color: #6366f1; color: white; } /* Indigo-500 */
+        .card-face-back { background-color: #e0e7ff; color: #1f2937; transform: rotateY(180deg); border: 2px dashed #a5b4fc;}
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen flex flex-col items-center p-4 selection:bg-indigo-200">
+
+    <header class="text-center my-8">
+        <h1 class="text-4xl font-extrabold text-indigo-700">🎲 甩锅大师 PRO</h1>
+        <p class="text-gray-500 mt-2">解决你的选择困难症，让生活充满随机的惊喜！</p>
+    </header>
+
+    <main class="w-full max-w-2xl bg-white rounded-2xl shadow-xl p-6 mb-8">
+        <div class="flex bg-gray-100 rounded-xl p-1 mb-6">
+            <button class="tab-button flex-1 py-2 px-4 rounded-lg text-gray-700 font-medium transition active" data-tab="scratch">刮刮乐</button>
+            <button class="tab-button flex-1 py-2 px-4 rounded-lg text-gray-700 font-medium transition" data-tab="spinner">大转盘</button>
+            <button class="tab-button flex-1 py-2 px-4 rounded-lg text-gray-700 font-medium transition" data-tab="flip-cards">随机翻牌</button>
+        </div>
+
+        <section class="mb-6">
+            <h3 class="font-bold border-b pb-2 mb-3 text-gray-700">候选项清单 (用逗号、分号或换行符隔开)</h3>
+            <textarea id="options-input" class="w-full h-28 p-3 border rounded-lg focus:ring-2 focus:ring-indigo-300 outline-none text-gray-800" placeholder="例如：麦当劳, 肯德基, 萨莉亚&#10;谁去拿快递？张三, 李四, 王五"></textarea>
+            <div class="flex flex-wrap gap-2 mt-3">
+                <button onclick="applyTemplate('外卖局')" class="px-4 py-2 bg-indigo-100 text-indigo-700 rounded-lg text-sm font-medium hover:bg-indigo-200 transition">外卖局</button>
+                <button onclick="applyTemplate('背锅侠')" class="px-4 py-2 bg-indigo-100 text-indigo-700 rounded-lg text-sm font-medium hover:bg-indigo-200 transition">背锅侠</button>
+                <button onclick="applyTemplate('真心话')" class="px-4 py-2 bg-indigo-100 text-indigo-700 rounded-lg text-sm font-medium hover:bg-indigo-200 transition">真心话</button>
+            </div>
+        </section>
+
+        <section id="scratch" class="game-view">
+            <h2 class="text-center text-xl font-semibold mb-4 text-gray-800">刮刮乐：今日宿命一刮即知</h2>
+            <div class="scratch-container">
+                <div id="scratch-result-display" class="scratch-result-text">刮开我...</div>
+                <canvas id="scratch-canvas" width="300" height="150"></canvas>
+            </div>
+            <p class="text-center text-sm text-gray-400 mt-4">用手指或鼠标抹开灰层揭晓结果</p>
+            <button onclick="initScratchGame()" class="w-full mt-6 bg-indigo-500 text-white py-3 rounded-xl font-bold hover:bg-indigo-600 transition">重新刮一张</button>
+        </section>
+
+        <section id="spinner" class="game-view hidden">
+            <h2 class="text-center text-xl font-semibold mb-4 text-gray-800">大转盘：命运之轮为你转动</h2>
+            <div class="flex justify-center items-center relative h-80 w-80 mx-auto">
+                <canvas id="spinner-canvas" width="320" height="320" class="absolute"></canvas>
+                <div class="absolute w-0 h-0 border-l-[15px] border-l-transparent border-r-[15px] border-r-transparent border-t-[20px] border-t-red-500 -top-2"></div>
+                <button id="spin-button" class="spin-button absolute w-20 h-20 rounded-full bg-indigo-600 text-white font-bold text-lg flex items-center justify-center shadow-lg hover:bg-indigo-700 transition">GO!</button>
+            </div>
+            <p id="spinner-result" class="text-center text-2xl font-extrabold text-indigo-700 mt-6 min-h-[3rem]">点击 GO 转动！</p>
+        </section>
+
+        <section id="flip-cards" class="game-view hidden">
+            <h2 class="text-center text-xl font-semibold mb-4 text-gray-800">随机翻牌：你的选择，由牌决定</h2>
+            <div id="card-display-area" class="card-grid">
+                </div>
+            <button onclick="initFlipCardsGame()" class="w-full mt-6 bg-indigo-500 text-white py-3 rounded-xl font-bold hover:bg-indigo-600 transition">重新洗牌</button>
+        </section>
+
+        <section class="w-full bg-white rounded-2xl shadow-lg p-6 mt-8">
+            <h3 class="font-bold border-b pb-2 mb-4 text-gray-700">分享你的“甩锅”配置</h3>
+            <p class="text-sm text-gray-600 mb-3">将当前选项列表生成一个专属链接，发给你的朋友，他们打开后就能按你设定的选项进行抽签。</p>
+            <button onclick="generateShareLink()" class="w-full bg-green-500 text-white py-3 rounded-xl font-bold hover:bg-green-600 transition">生成我的专属甩锅链接</button>
+            <div id="share-link-area" class="hidden mt-4 p-3 bg-gray-100 rounded text-xs break-all border border-green-200">
+                <p class="font-bold text-green-700 mb-2">复制下方链接发给 TA (需部署到公网)：</p>
+                <span id="share-url" class="block mb-2 text-indigo-800 font-mono"></span>
+                <button onclick="copyShareLink()" class="w-full bg-blue-500 text-white py-2 rounded-lg text-sm hover:bg-blue-600 transition">一键复制链接</button>
+                <p class="text-gray-500 mt-2">提示：将此文件发布到 GitHub Pages / Vercel 即可获得公网链接。</p>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        const optionsInput = document.getElementById('options-input');
+        const shareUrlSpan = document.getElementById('share-url');
+        const shareLinkArea = document.getElementById('share-link-area');
+        const tabButtons = document.querySelectorAll('.tab-button');
+        const gameViews = document.querySelectorAll('.game-view');
+
+        // --- 全局状态管理 ---
+        let currentOptions = []; // 当前活跃的选项
+        let activeTab = 'scratch'; // 当前激活的模式
+
+        // --- 初始化和加载逻辑 ---
+        window.onload = () => {
+            loadOptionsFromURL(); // 优先从 URL 加载
+            if (currentOptions.length === 0) { // 如果 URL 没有或解析失败，加载本地存储
+                loadOptionsFromLocalStorage();
+            }
+            if (currentOptions.length === 0) { // 如果本地也没有，加载默认选项
+                applyTemplate('外卖局');
+            } else {
+                optionsInput.value = currentOptions.join(', ');
+            }
+            
+            updateGameViews();
+            initScratchGame(); // 初始化刮刮乐
+            initSpinnerGame(); // 初始化大转盘
+            initFlipCardsGame(); // 初始化翻牌
+        };
+
+        // 从 URL 加载选项
+        function loadOptionsFromURL() {
+            const params = new URLSearchParams(window.location.search);
+            const data = params.get('data');
+            if (data) {
+                try {
+                    currentOptions = JSON.parse(decodeURIComponent(atob(data)));
+                    console.log("从 URL 加载选项:", currentOptions);
+                } catch (e) {
+                    console.error("URL 参数解析失败:", e);
+                }
+            }
+        }
+
+        // 从 localStorage 加载选项
+        function loadOptionsFromLocalStorage() {
+            const storedOptions = localStorage.getItem('shuaiGuoOptions');
+            if (storedOptions) {
+                try {
+                    currentOptions = JSON.parse(storedOptions);
+                    console.log("从 localStorage 加载选项:", currentOptions);
+                } catch (e) {
+                    console.error("LocalStorage 解析失败:", e);
+                }
+            }
+        }
+
+        // 保存选项到 localStorage
+        function saveOptionsToLocalStorage() {
+            localStorage.setItem('shuaiGuoOptions', JSON.stringify(currentOptions));
+        }
+
+        // 更新选项列表（从输入框同步到 currentOptions 数组）
+        function updateOptionsFromInput() {
+            const raw = optionsInput.value.split(/[,，;\n]/).map(s => s.trim()).filter(s => s);
+            currentOptions = [...new Set(raw)]; // 去重
+            saveOptionsToLocalStorage();
+            updateGameViews(); // 重新渲染所有游戏模式
+        }
+        optionsInput.addEventListener('input', updateOptionsFromInput);
+
+
+        // --- 模式切换逻辑 ---
+        tabButtons.forEach(button => {
+            button.addEventListener('click', () => {
+                tabButtons.forEach(btn => btn.classList.remove('active'));
+                button.classList.add('active');
+                activeTab = button.dataset.tab;
+                updateGameViews();
+            });
+        });
+
+        function updateGameViews() {
+            gameViews.forEach(view => {
+                if (view.id === activeTab) {
+                    view.classList.remove('hidden');
+                } else {
+                    view.classList.add('hidden');
+                }
+            });
+            // 每次切换Tab，确保重新初始化游戏内容
+            if (activeTab === 'scratch') initScratchGame();
+            if (activeTab === 'spinner') initSpinnerGame();
+            if (activeTab === 'flip-cards') initFlipCardsGame();
+        }
+
+        // --- 场景模板 ---
+        const templates = {
+            '外卖局': '麦当劳, 肯德基, 萨莉亚, 兰州拉面, 螺蛳粉, 轻食沙拉, 不吃省钱',
+            '背锅侠': '张三, 李四, 王五, 赵六, 猜拳决定',
+            '真心话': '谁最帅, 谁最美, 谁在摸鱼, 谁请客'
+        };
+
+        function applyTemplate(name) {
+            optionsInput.value = templates[name];
+            updateOptionsFromInput(); // 确保更新 currentOptions 并保存
+        }
+
+        // --- 刮刮乐模式 ---
+        const scratchCanvas = document.getElementById('scratch-canvas');
+        const scratchCtx = scratchCanvas.getContext('2d');
+        const scratchResultDisplay = document.getElementById('scratch-result-display');
+        let isScratching = false;
+        let pickedScratchResult = '';
+
+        function initScratchGame() {
+            if (currentOptions.length === 0) {
+                scratchResultDisplay.innerText = "请先输入选项";
+                scratchCtx.clearRect(0, 0, scratchCanvas.width, scratchCanvas.height);
+                return;
+            }
+            pickedScratchResult = currentOptions[Math.floor(Math.random() * currentOptions.length)];
+            scratchResultDisplay.innerText = pickedScratchResult;
+
+            scratchCtx.globalCompositeOperation = 'source-over'; // Reset blend mode
+            scratchCtx.fillStyle = '#cccccc';
+            scratchCtx.fillRect(0, 0, scratchCanvas.width, scratchCanvas.height);
+            scratchCtx.fillStyle = '#999999';
+            scratchCtx.font = '24px Arial';
+            scratchCtx.textAlign = 'center';
+            scratchCtx.textBaseline = 'middle';
+            scratchCtx.fillText('刮开我！', scratchCanvas.width / 2, scratchCanvas.height / 2);
+
+            scratchCanvas.addEventListener('mousedown', startScratch);
+            scratchCanvas.addEventListener('mouseup', endScratch);
+            scratchCanvas.addEventListener('mousemove', scratch);
+            scratchCanvas.addEventListener('touchstart', (e) => { startScratch(e.touches[0]); e.preventDefault(); }, { passive: false });
+            scratchCanvas.addEventListener('touchend', endScratch);
+            scratchCanvas.addEventListener('touchmove', (e) => { scratch(e.touches[0]); e.preventDefault(); }, { passive: false });
+        }
+
+        function startScratch(e) { isScratching = true; }
+        function endScratch() { isScratching = false; checkScratchCompletion(); }
+
+        function scratch(e) {
+            if (!isScratching) return;
+            const rect = scratchCanvas.getBoundingClientRect();
+            const x = (e.clientX || e.pageX) - rect.left;
+            const y = (e.clientY || e.pageY) - rect.top;
+
+            scratchCtx.globalCompositeOperation = 'destination-out';
+            scratchCtx.beginPath();
+            scratchCtx.arc(x, y, 20, 0, Math.PI * 2);
+            scratchCtx.fill();
+        }
+
+        function checkScratchCompletion() {
+            // Check if enough of the canvas has been scratched
+            const imageData = scratchCtx.getImageData(0, 0, scratchCanvas.width, scratchCanvas.height);
+            let transparentPixels = 0;
+            for (let i = 0; i < imageData.data.length; i += 4) {
+                if (imageData.data[i + 3] === 0) { // Check alpha channel
+                    transparentPixels++;
+                }
+            }
+            if (transparentPixels / (imageData.data.length / 4) > 0.5) { // If more than 50% scratched
+                // confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
+                triggerConfetti();
+            }
+        }
+
+
+        // --- 大转盘模式 ---
+        const spinnerCanvas = document.getElementById('spinner-canvas');
+        const spinnerCtx = spinnerCanvas.getContext('2d');
+        const spinButton = document.getElementById('spin-button');
+        const spinnerResultDisplay = document.getElementById('spinner-result');
+        let spinAngle = 0;
+        let spinSpeed = 0;
+        let spinAnimationId = null;
+        let isSpinning = false;
+
+        function initSpinnerGame() {
+            if (currentOptions.length === 0) {
+                spinnerResultDisplay.innerText = "请先输入选项";
+                drawSpinner("请先输入选项");
+                return;
+            }
+            drawSpinner();
+            spinButton.onclick = startSpin;
+            spinnerResultDisplay.innerText = "点击 GO 转动！";
+        }
+
+        function drawSpinner(placeholderText = '') {
+            const centerX = spinnerCanvas.width / 2;
+            const centerY = spinnerCanvas.height / 2;
+            const radius = Math.min(centerX, centerY) - 10;
+            const arcSize = (Math.PI * 2) / currentOptions.length;
+
+            spinnerCtx.clearRect(0, 0, spinnerCanvas.width, spinnerCanvas.height);
+
+            if (currentOptions.length === 0 || placeholderText) {
+                spinnerCtx.fillStyle = '#f3f4f6';
+                spinnerCtx.beginPath();
+                spinnerCtx.arc(centerX, centerY, radius, 0, Math.PI * 2);
+                spinnerCtx.fill();
+                spinnerCtx.fillStyle = '#999999';
+                spinnerCtx.font = '18px Arial';
+                spinnerCtx.textAlign = 'center';
+                spinnerCtx.textBaseline = 'middle';
+                spinnerCtx.fillText(placeholderText || "暂无选项", centerX, centerY);
+                return;
+            }
+
+            for (let i = 0; i < currentOptions.length; i++) {
+                const angleStart = i * arcSize + spinAngle;
+                const angleEnd = (i + 1) * arcSize + spinAngle;
+
+                // Sector color
+                spinnerCtx.fillStyle = `hsl(${i * (360 / currentOptions.length)}, 70%, 70%)`;
+                spinnerCtx.beginPath();
+                spinnerCtx.moveTo(centerX, centerY);
+                spinnerCtx.arc(centerX, centerY, radius, angleStart, angleEnd);
+                spinnerCtx.closePath();
+                spinnerCtx.fill();
+
+                // Text
+                spinnerCtx.save();
+                spinnerCtx.translate(centerX, centerY);
+                spinnerCtx.rotate(angleStart + arcSize / 2);
+                spinnerCtx.fillStyle = '#333';
+                spinnerCtx.font = '16px Arial';
+                spinnerCtx.textAlign = 'right';
+                spinnerCtx.textBaseline = 'middle';
+                spinnerCtx.fillText(currentOptions[i], radius - 15, 0);
+                spinnerCtx.restore();
+            }
+        }
+
+        function startSpin() {
+            if (isSpinning || currentOptions.length === 0) return;
+            isSpinning = true;
+            spinButton.disabled = true;
+            spinnerResultDisplay.innerText = "转动中...";
+
+            spinSpeed = Math.random() * 0.1 + 0.05; // Initial random speed
+            const duration = 3000 + Math.random() * 2000; // Spin for 3-5 seconds
+            const startTime = Date.now();
+
+            function animateSpin() {
+                const elapsedTime = Date.now() - startTime;
+                if (elapsedTime < duration) {
+                    spinSpeed *= 0.99; // Gradually decrease speed
+                    spinAngle += spinSpeed;
+                    drawSpinner();
+                    spinAnimationId = requestAnimationFrame(animateSpin);
+                } else {
+                    stopSpin();
+                }
+            }
+            animateSpin();
+        }
+
+        function stopSpin() {
+            cancelAnimationFrame(spinAnimationId);
+            isSpinning = false;
+            spinButton.disabled = false;
+
+            // Calculate final angle to determine the winner
+            const arcSize = (Math.PI * 2) / currentOptions.length;
+            let finalAngle = spinAngle % (Math.PI * 2); // Normalize angle
+            if (finalAngle < 0) finalAngle += Math.PI * 2; // Ensure positive
+
+            // Adjust for the indicator at the top (negative y-axis)
+            const indicatorOffset = Math.PI / 2; // Adjust because indicator is at 0 deg, but 0 rad is right
+
+            let winningIndex = -1;
+            for (let i = 0; i < currentOptions.length; i++) {
+                const angleStart = (i * arcSize + indicatorOffset) % (Math.PI * 2);
+                const angleEnd = ((i + 1) * arcSize + indicatorOffset) % (Math.PI * 2);
+                
+                if (currentOptions.length === 1) { // Special case for single item
+                    winningIndex = 0;
+                    break;
+                }
+
+                if (angleStart < angleEnd) { // Normal range
+                    if (finalAngle >= angleStart && finalAngle < angleEnd) {
+                        winningIndex = i;
+                        break;
+                    }
+                } else { // Range crosses 0/2pi (e.g., [5pi/4, pi/4])
+                    if (finalAngle >= angleStart || finalAngle < angleEnd) {
+                        winningIndex = i;
+                        break;
+                    }
+                }
+            }
+
+            const winner = currentOptions[winningIndex !== -1 ? winningIndex : 0]; // Fallback to first if issue
+            spinnerResultDisplay.innerText = `🎯 就决定是：${winner}！`;
+            triggerConfetti();
+        }
+
+
+        // --- 随机翻牌模式 ---
+        const cardDisplayArea = document.getElementById('card-display-area');
+        let flipCards = []; // Store card elements
+
+        function initFlipCardsGame() {
+            cardDisplayArea.innerHTML = ''; // Clear previous cards
+            flipCards = [];
+
+            if (currentOptions.length === 0) {
+                cardDisplayArea.innerHTML = '<p class="text-center text-gray-500 col-span-full">请先输入选项来生成卡片。</p>';
+                return;
+            }
+
+            // Shuffle options for random order
+            const shuffledOptions = [...currentOptions].sort(() => Math.random() - 0.5);
+
+            shuffledOptions.forEach((option, index) => {
+                const card = document.createElement('div');
+                card.classList.add('flip-card');
+                card.innerHTML = `
+                    <div class="flip-card-inner">
+                        <div class="card-face card-face-front">?</div>
+                        <div class="card-face card-face-back">${option}</div>
+                    </div>
+                `;
+                card.addEventListener('click', () => flipCard(card, option));
+                cardDisplayArea.appendChild(card);
+                flipCards.push(card);
+            });
+        }
+
+        let flippedCount = 0;
+        let finalFlipCardResult = null;
+
+        function flipCard(card, option) {
+            if (card.classList.contains('flipped')) return; // Already flipped
+            
+            card.classList.add('flipped');
+            flippedCount++;
+
+            if (flippedCount === 1) { // First card flipped is the chosen one
+                finalFlipCardResult = option;
+                triggerConfetti();
+            } else { // Subsequent cards
+                // Optional: Visually indicate these are not the "chosen" one
+                // card.querySelector('.card-face-back').style.backgroundColor = '#d1d5db'; // gray out
+            }
+        }
+
+        // --- 分享功能 ---
+        function generateShareLink() {
+            if (currentOptions.length === 0) {
+                alert("请至少输入一个选项才能生成分享链接！");
+                return;
+            }
+            const encoded = btoa(encodeURIComponent(JSON.stringify(currentOptions)));
+            const shareUrl = window.location.origin + window.location.pathname + '?data=' + encoded;
+            
+            shareUrlSpan.innerText = shareUrl;
+            shareLinkArea.classList.remove('hidden');
+        }
+
+        function copyShareLink() {
+            const urlToCopy = shareUrlSpan.innerText;
+            navigator.clipboard.writeText(urlToCopy).then(() => {
+                alert("甩锅链接已复制到剪贴板！");
+            }).catch(err => {
+                console.error('复制失败:', err);
+                alert("复制失败，请手动复制链接。");
+            });
+        }
+
+        // --- 撒花特效 ---
+        function triggerConfetti() {
+            confetti({
+                particleCount: 100,
+                spread: 70,
+                origin: { y: 0.6 }
+            });
+        }
+    </script>
+</body>
+</html>
