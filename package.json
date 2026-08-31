@@ -1,0 +1,12 @@
+{
+  "name": "university-english-weekly",
+  "version": "0.2.0",
+  "private": true,
+  "description": "大学英语周计划 Android App：Node 管理 Web 资源，Android WebView 原生容器。",
+  "scripts": {
+    "sync": "node scripts/sync-web.mjs",
+    "check": "node scripts/check.mjs",
+    "prepare:android": "npm run check && npm run sync"
+  },
+  "engines": {"node": ">=22"}
+}
